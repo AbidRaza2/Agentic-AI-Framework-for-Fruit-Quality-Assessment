@@ -1,0 +1,134 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Fruit Detection Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background:#f7f7f7; }
+    .row { display:flex; gap:20px; }
+    .col { background:white; padding:12px; border-radius:8px; box-shadow:0 2px 6px rgba(0,0,0,0.08);}
+    h1 { margin-top:0; }
+    video, img { max-width: 640px; width: 100%; border-radius:6px; background:#000; }
+    input[type="file"] { display:block; margin-top:8px; }
+    button { margin-top:8px; padding:8px 12px; border:none; background:#06c; color:white; border-radius:6px; cursor:pointer;}
+    .note { font-size:0.9em; color:#555; }
+    /* Style for the new Live AI box */
+    #ai-insight-container { 
+        margin-top: 20px; 
+        padding: 15px; 
+        background: #eef7ff; 
+        border-left: 5px solid #06c; 
+        border-radius: 4px;
+    }
+    #ai-report { font-style: italic; color: #333; }
+  </style>
+</head>
+<body>
+  <h1>🍎 Fruit Quality Detection Dashboard (Flask)</h1>
+  <p class="note">Multi-Agent System: Local Reflex Agent + Cloud Inference Agent</p>
+
+  <div class="row">
+    <div class="col">
+      <h2>Live Webcam (real-time)</h2>
+      <p class="note">Bring fruit in front of webcam — detections appear on the live stream (no recording).</p>
+      <img id="stream" src="{{ url_for('video_feed') }}" alt="video stream"/>
+      <div id="ai-insight-container" style="margin-top:15px; padding:15px; background:#eef7ff; border-left:5px solid #06c; border-radius:4px;">
+        <h3 style="margin-top:0;">🤖 Live Agent Analysis</h3>
+        <p id="ai-report">Waiting for first detection...</p>
+    </div>
+    </div>
+
+    <div class="col">
+      <h2>Image Upload</h2>
+      <form id="imgForm" method="post" enctype="multipart/form-data" action="/process_image">
+        <input type="file" name="image" accept="image/*" required />
+        <button type="submit">Upload & Process Image</button>
+      </form>
+      <div id="imgOut"></div>
+      <div id="analysisBox" style="margin-top:12px; white-space:pre-wrap;"></div>
+
+      <hr/>
+      <!-- <h2>Video Upload (process & download)</h2>
+      <form id="vidForm" method="post" enctype="multipart/form-data" action="/process_video">
+        <input type="file" name="video" accept="video/*" required />
+        <button type="submit">Upload & Process Video</button>
+      </form>
+      <div id="vidOut"></div> -->
+    </div>
+  </div>
+
+  <script>
+
+    async function pollLiveReport() {
+    try {
+      const res = await fetch('/get_ai_report');
+      if (res.ok) {
+        const data = await res.json();
+        const reportElement = document.getElementById('ai-report');
+        // Only update if the text has changed to avoid flickering
+        if (reportElement.innerText !== data.report) {
+            reportElement.innerText = data.report;
+        }
+        const container = document.getElementById('ai-insight-container');
+        if (data.status === "processing") {
+            container.style.opacity = "0.6";
+            container.style.borderLeftColor = "#ffcc00"; // Yellow for processing
+        } else {
+            container.style.opacity = "1.0";
+            container.style.borderLeftColor = "#06c"; // Blue for ready
+        }
+      }
+    } catch (err) {
+      console.error("Polling error:", err);
+    }
+  }
+
+  setInterval(pollLiveReport, 3000);
+
+  // handle image form via fetch to update preview without leaving page
+  const imgForm = document.getElementById('imgForm');
+  const imgOut = document.getElementById('imgOut');
+  imgForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(imgForm);
+    const res = await fetch('/process_image', { method: 'POST', body: fd });
+    if (!res.ok) {
+      alert("Image processing failed");
+      return;
+    }
+    const data = await res.json();
+
+    // Convert hex → image
+    const byteArray = new Uint8Array(
+      data.image.match(/.{1,2}/g).map(byte => parseInt(byte, 16))
+    );
+    const blob = new Blob([byteArray], { type: "image/png" });
+    const url = URL.createObjectURL(blob);
+    imgOut.innerHTML = `<h3>Result</h3><img src="${url}" />`;
+    document.getElementById("analysisBox").innerText = data.analysis;
+  });
+
+  // handle video form: will trigger a file download by the server response
+  const vidForm = document.getElementById('vidForm');
+  vidForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(vidForm);
+    const res = await fetch('/process_video', { method: 'POST', body: fd });
+    if (!res.ok) {
+      const text = await res.text();
+      alert("Video processing failed: " + text);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    // create link to download
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = "annotated_video.mp4";
+    a.textContent = "Download annotated video";
+    document.getElementById('vidOut').innerHTML = "";
+    document.getElementById('vidOut').appendChild(a);
+  });
+  </script>
+</body>
+</html>
